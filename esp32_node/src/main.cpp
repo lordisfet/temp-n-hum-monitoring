@@ -1,46 +1,74 @@
 #include <Arduino.h>
-#include "DHT.h" // Стандартная библиотека от Adafruit
+#include "DHT.h" 
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+
+#include "secrets.h"
 
 #define MONITOR_SPEED 115200
 #define DHTPIN 4
-#define DHTTYPE DHT11 // Указываем тип датчика
+#define DHTTYPE DHT11
 
-// Создаем объект датчика
+const char* ssid = SSID;
+const char* password = PASSWORD;
+
 DHT dht(DHTPIN, DHTTYPE);
 
-// Переменные для неблокирующего таймера (замена Ticker)
-unsigned long last_measure_time = 0;
-const unsigned long measure_interval = 2000; // 2 секунды
+unsigned long last_measure_time = 0; 
+const unsigned long measure_interval = 2000;
 
 void setup() {
   Serial.begin(MONITOR_SPEED);
-  
-  // Запускаем датчик
+  Serial.println("Монитор активен.");
+
+  Serial.println("Подключение к Wi-Fi...");
+  WiFi.begin(ssid, password);
+   while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("Wi-Fi подключен.");
+
   dht.begin(); 
   Serial.println("Система готова. Ожидание данных...");
 }
 
 void loop() {
-  unsigned long current_time = millis();
+  if (WiFi.status() == WL_CONNECTED) {
+    last_measure_time = millis();
+    if (last_measure_time % measure_interval == 0)
+    {
+      float currentTemp = dht.readTemperature();
+      float currentHumidity = dht.readHumidity();
 
-  // Наш безопасный таймер в основном цикле
-  if (current_time - last_measure_time >= measure_interval) {
-    last_measure_time = current_time; // Сбрасываем таймер
+      // 3. ПАКУЄМО В JSON (Формуємо "тіло" листа)
+      StaticJsonDocument<200> doc;
+      doc["temp"] = currentTemp;
+      doc["humidity"] = currentHumidity;
 
-    // Чтение температуры и влажности (занимает около 250 мс)
-    float humidity = dht.readHumidity();
-    float temperature = dht.readTemperature();
+      String jsonString;
+      serializeJson(doc, jsonString);
+      Serial.println(jsonString);
 
-    // Проверяем, удачно ли прошло чтение (isnan - Is Not a Number)
-    if (isnan(humidity) || isnan(temperature)) {
-      Serial.println("Ошибка чтения датчика DHT11!");
-      return; // Выходим из условия, попробуем в следующий раз
+      // 4. ВІДПРАВЛЯЄМО HTTP POST ЗАПИТ НА СЕРВЕР (Твій ПК)
+      HTTPClient http;
+      http.begin(SERVER_URL); // Вказуємо URL сервера
+      http.addHeader("Content-Type", "application/json"); // Кажемо серверу, що шлемо JSON
+
+      Serial.println("Відправка даних: " + jsonString);
+      int httpResponseCode = http.POST(jsonString); // Сама відправка тексту
+
+      // Перевіряємо, чи сервер прийняв дані
+      if (httpResponseCode > 0) {
+        Serial.printf("✅ Сервер відповів кодом: %d\n", httpResponseCode);
+      } else {
+        Serial.printf("❌ Помилка відправки: %s\n", http.errorToString(httpResponseCode).c_str());
+      }
+    
+      http.end(); // Звільняємо пам'ять
     }
-
-    // Безопасно печатаем данные в основном потоке
-    Serial.printf("Temperature: %.1f °C, Humidity: %.1f %%\n", temperature, humidity);
+  } else {
+    Serial.println("❌ Втрачено підключення до Wi-Fi");
   }
-  
-  // Здесь может быть другой код! 
-  // Например, опрос кнопок, и он не будет тормозить!
 }
