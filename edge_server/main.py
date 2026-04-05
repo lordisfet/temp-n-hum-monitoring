@@ -60,15 +60,14 @@ def receive_data():
         
     temp = data.get('temp')
     humidity = data.get('humidity')
-    co2 = data.get('co2')
     
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] Отримано дані: Темп={temp}°C, Вологість={humidity}%, CO2={co2}ppm")
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] Отримано дані: Темп={temp}°C, Вологість={humidity}%")
 
     # Вимога FR-4: Збереження історичних даних у БД (використовуємо CSV для MVP)
     # Якщо файлу немає, він створиться автоматично
     with open("database.csv", "a", newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
-        writer.writerow([datetime.now(), temp, humidity, co2])
+        writer.writerow([datetime.now(), temp, humidity])
 
     # Test Case 3: Аналіз на предмет порушення критичних значень
     if temp is not None and temp > CRITICAL_TEMP:
